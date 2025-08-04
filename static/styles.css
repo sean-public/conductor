@@ -1,0 +1,259 @@
+@import url("https://cdn.jsdelivr.net/npm/monaspace-font@0.0.2/neon.css");
+@import url("https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap");
+
+body {
+    font-family: "Monaspace Krypton Var", "Space Mono", monospace;
+    background-color: #000;
+    color: #fff;
+}
+
+.border-white-dim {
+    border-color: rgba(255, 255, 255, 0.3);
+}
+
+.bg-white-dim {
+    background-color: rgba(255, 255, 255, 0.05);
+}
+
+input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    background: transparent;
+    cursor: pointer;
+}
+
+input[type="range"]::-webkit-slider-track {
+    background: rgba(255, 255, 255, 0.2);
+    height: 2px;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    background: #fff;
+    height: 12px;
+    width: 12px;
+}
+
+input[type="range"]::-moz-range-track {
+    background: rgba(255, 255, 255, 0.2);
+    height: 2px;
+}
+
+input[type="range"]::-moz-range-thumb {
+    background: #fff;
+    height: 12px;
+    width: 12px;
+    border: none;
+}
+
+.pulse-recording {
+    animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    color: white; /* White dot for visibility against red background */
+}
+
+@keyframes slideIn {
+    from {
+        transform: translateX(100%);
+        opacity: 0;
+    }
+    to {
+        transform: translateX(0);
+        opacity: 1;
+    }
+}
+
+@keyframes computerScan {
+    0% {
+        text-shadow: 0 0 3px #00ff00;
+    }
+    50% {
+        text-shadow: 0 0 10px #00ff00;
+    }
+    100% {
+        text-shadow: 0 0 3px #00ff00;
+    }
+}
+
+.animate-slideIn {
+    animation: slideIn 0.3s ease-out forwards;
+}
+
+.computer-text {
+    font-family: monospace;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    animation: computerScan 2s infinite;
+}
+
+/* Custom Scrollbar Styles */
+::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+::-webkit-scrollbar-track {
+    background: rgba(0, 0, 0, 0.8);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.2);
+    border-radius: 0;
+    border: 1px solid rgba(255, 255, 255, 0.3);
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.4);
+}
+
+::-webkit-scrollbar-corner {
+    background: #000;
+}
+
+/* Firefox scrollbar */
+* {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.2) rgba(0, 0, 0, 0.8);
+}
+
+@keyframes pulse {
+    0%,
+    100% {
+        opacity: 1;
+    }
+    50% {
+        opacity: 0.3;
+    }
+}
+
+input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    background: transparent;
+    cursor: pointer;
+    width: 100%;
+    height: 20px;
+    margin: 0;
+    padding: 0;
+    position: relative;
+}
+
+/* Track styles with tick marks */
+input[type="range"]::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 9px;
+    height: 2px;
+    background: repeating-linear-gradient(
+        to right,
+        rgba(255, 255, 255, 0.3) 0%,
+        rgba(255, 255, 255, 0.3) 1px,
+        transparent 1px,
+        transparent 10%
+    );
+    z-index: 1;
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+    background: rgba(255, 255, 255, 0.2);
+    height: 2px;
+    border-radius: 0;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    margin-top: -5px;
+    background: #fff;
+    height: 12px;
+    width: 12px;
+    border: 1px solid #000;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.5);
+    position: relative;
+    z-index: 2;
+}
+
+/* Add glowing effect on hover */
+input[type="range"]:hover::-webkit-slider-thumb {
+    box-shadow: 0 0 5px #fff;
+}
+
+input[type="range"]::-moz-range-track {
+    background: rgba(255, 255, 255, 0.2);
+    height: 2px;
+    border-radius: 0;
+}
+
+input[type="range"]::-moz-range-thumb {
+    background: #fff;
+    height: 12px;
+    width: 12px;
+    border: 1px solid #000;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.5);
+    position: relative;
+    z-index: 2;
+}
+
+input[type="range"]:hover::-moz-range-thumb {
+    box-shadow: 0 0 5px #fff;
+}
+
+/* Slider container with min/max labels */
+.slider-container {
+    position: relative;
+    padding: 0 5px;
+    margin-top: 15px; /* Add space for labels above */
+    margin-bottom: 15px; /* Add space for labels below */
+}
+
+.slider-track-visual {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 20px;
+    pointer-events: none;
+    display: flex;
+    justify-content: space-between;
+    padding: 0 10px;
+}
+
+/* Position labels below the track */
+.slider-min,
+.slider-max {
+    font-size: 9px;
+    opacity: 0.6;
+    position: absolute;
+    bottom: -15px; /* Position below the slider */
+}
+
+.slider-min {
+    left: 10px;
+}
+
+.slider-max {
+    right: 10px;
+}
+
+/* Value indicator */
+.slider-value {
+    position: absolute;
+    top: -15px; /* Position above the slider */
+    font-size: 10px;
+    opacity: 0.8;
+    transition: left 0.1s;
+    transform: translateX(-50%);
+}
+
+/* Fill track based on value */
+.slider-fill {
+    position: absolute;
+    height: 2px;
+    background-color: rgba(255, 255, 255, 0.7);
+    top: 9px;
+    left: 0;
+    pointer-events: none;
+    z-index: 1;
+}

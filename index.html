@@ -1,0 +1,665 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>[ CONDUCTOR ]</title>
+        <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+        <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+        <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+        <script src="https://cdn.tailwindcss.com"></script>
+        <link rel="stylesheet" href="/static/styles.css" />
+    </head>
+    <body>
+        <div id="root"></div>
+
+        <script type="text/babel">
+            const { useState, useEffect, useRef } = React;
+
+            function App() {
+                const [config, setConfig] = useState({
+                    update_frequency: 5,
+                    debounce_time: 30,
+                    context_window: 120,
+                    crossfade_duration: 2.0,
+                    llm_endpoint: "http://localhost:11434/v1/chat/completions",
+                    llm_model: "llama3.2",
+                    silence_threshold: 0.01,
+                    min_speech_duration: 1.0,
+                });
+
+                const [gameContext, setGameContext] = useState({
+                    setting: "",
+                });
+
+                const [tracks, setTracks] = useState([]);
+                const [isRecording, setIsRecording] = useState(false);
+                const [currentTrackId, setCurrentTrackId] = useState(null);
+                const [transcript, setTranscript] = useState([]);
+                const [recommendation, setRecommendation] = useState(null);
+
+                const [userScrolledUp, setUserScrolledUp] = useState(false);
+                const [notifications, setNotifications] = useState([]);
+                const transcriptContainerRef = useRef(null);
+
+                // Effect to auto-scroll transcript to bottom when new entries are added
+                useEffect(() => {
+                    if (transcriptContainerRef.current && !userScrolledUp) {
+                        const container = transcriptContainerRef.current;
+                        container.scrollTop = container.scrollHeight;
+                    }
+                }, [transcript, userScrolledUp]);
+
+                const ws = useRef(null);
+
+                useEffect(() => {
+                    // Load initial data
+                    fetch("/api/config")
+                        .then((r) => r.json())
+                        .then(setConfig);
+                    fetch("/api/tracks")
+                        .then((r) => r.json())
+                        .then((data) => setTracks(data.tracks));
+                    // Get current track if one is playing
+                    fetch("/api/status")
+                        .then((r) => r.json())
+                        .then((data) => {
+                            if (data.current_track_id) {
+                                setCurrentTrackId(data.current_track_id);
+                            }
+                        });
+
+                    // Setup WebSocket
+                    ws.current = new WebSocket(
+                        `ws://${window.location.host}/ws`,
+                    );
+
+                    ws.current.onmessage = (event) => {
+                        const data = JSON.parse(event.data);
+
+                        if (data.type === "transcript") {
+                            setTranscript((prev) =>
+                                [
+                                    ...prev,
+                                    {
+                                        text: data.text,
+                                        timestamp: data.timestamp,
+                                    },
+                                ].slice(-20),
+                            );
+                            // Reset userScrolledUp when new transcript comes in while at bottom
+                            if (transcriptContainerRef.current) {
+                                const container =
+                                    transcriptContainerRef.current;
+                                if (
+                                    container.scrollHeight -
+                                        container.scrollTop -
+                                        container.clientHeight <=
+                                    30
+                                ) {
+                                    setUserScrolledUp(false);
+                                }
+                            }
+                        } else if (data.type === "recommendation") {
+                            setRecommendation(data.data);
+                            // We no longer show recommendation notifications as requested
+                        } else if (data.type === "track_change") {
+                            setCurrentTrackId(data.track_id);
+                            // Add notification for track change
+                            const notificationId = Date.now();
+                            const newNotification = {
+                                id: notificationId,
+                                type: "track_change",
+                                message: data.track_id
+                                    ? `NOW PLAYING: ${tracks.find((t) => t.id === data.track_id)?.title || data.track_id}`
+                                    : "MUSIC STOPPED",
+                                timestamp: new Date().toLocaleTimeString(),
+                            };
+                            setNotifications((prev) => [
+                                ...prev,
+                                newNotification,
+                            ]);
+                            // Auto-remove notification after 5 seconds
+                            setTimeout(() => {
+                                setNotifications((prev) =>
+                                    prev.filter((n) => n.id !== notificationId),
+                                );
+                            }, 5000);
+                        }
+                    };
+
+                    return () => {
+                        if (ws.current) ws.current.close();
+                    };
+                }, []);
+
+                const updateConfig = (key, value) => {
+                    const newConfig = { ...config, [key]: value };
+                    setConfig(newConfig);
+                    if (
+                        ws.current &&
+                        ws.current.readyState === WebSocket.OPEN
+                    ) {
+                        ws.current.send(
+                            JSON.stringify({
+                                type: "update_config",
+                                config: newConfig,
+                            }),
+                        );
+                    }
+                };
+
+                const updateContext = (key, value) => {
+                    const newContext = { ...gameContext, [key]: value };
+                    setGameContext(newContext);
+                    if (
+                        ws.current &&
+                        ws.current.readyState === WebSocket.OPEN
+                    ) {
+                        ws.current.send(
+                            JSON.stringify({
+                                type: "update_context",
+                                context: newContext,
+                            }),
+                        );
+                    }
+                };
+
+                const toggleRecording = () => {
+                    if (
+                        ws.current &&
+                        ws.current.readyState === WebSocket.OPEN
+                    ) {
+                        ws.current.send(
+                            JSON.stringify({
+                                type: isRecording
+                                    ? "stop_recording"
+                                    : "start_recording",
+                            }),
+                        );
+                        setIsRecording(!isRecording);
+                    }
+                };
+
+                const selectTrack = (trackId) => {
+                    if (
+                        ws.current &&
+                        ws.current.readyState === WebSocket.OPEN
+                    ) {
+                        ws.current.send(
+                            JSON.stringify({
+                                type: "manual_track",
+                                track_id: trackId,
+                            }),
+                        );
+                        // Immediately update the UI state to show the selected track
+                        setCurrentTrackId(trackId);
+                    }
+                };
+
+                const currentTrack = tracks.find(
+                    (t) => t.id === currentTrackId,
+                );
+
+                return (
+                    <div className="min-h-screen p-8 space-y-8">
+                        {/* Header */}
+                        <div className="border border-white-dim p-6">
+                            <h1 className="text-2xl font-bold mb-2">
+                                🎶 CONDUCTOR
+                            </h1>
+                            <div className="flex items-center space-x-6">
+                                <button
+                                    onClick={toggleRecording}
+                                    className={`px-6 py-2 border border-white-dim transition-colors ${
+                                        isRecording
+                                            ? "bg-[#ff1a3e] text-white border-[#ff1a3e] hover:bg-[#d31432] hover:text-white"
+                                            : "hover:bg-white hover:text-black"
+                                    }`}
+                                >
+                                    {isRecording ? (
+                                        <span className="flex items-center space-x-2">
+                                            <span className="pulse-recording">
+                                                ●
+                                            </span>
+                                            <span className="text-white">
+                                                RECORDING
+                                            </span>
+                                        </span>
+                                    ) : (
+                                        "START RECORDING"
+                                    )}
+                                </button>
+                                <button
+                                    onClick={() => {
+                                        if (
+                                            ws.current &&
+                                            ws.current.readyState ===
+                                                WebSocket.OPEN
+                                        ) {
+                                            ws.current.send(
+                                                JSON.stringify({
+                                                    type: "stop_playback",
+                                                }),
+                                            );
+                                        }
+                                    }}
+                                    className="px-6 py-2 border border-white-dim transition-colors hover:bg-[#3a0000] hover:text-[#ff3300]"
+                                >
+                                    🟥{" "}
+                                </button>
+                                <div className="flex-1">
+                                    {currentTrack ? (
+                                        <div>
+                                            <div className="text-xs opacity-50">
+                                                NOW PLAYING
+                                            </div>
+                                            <div className="font-bold">
+                                                {currentTrack.title}
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <div className="opacity-50">
+                                            NO TRACK PLAYING
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Game Context */}
+                        <div className="border border-white-dim p-6">
+                            <h2 className="text-lg font-bold mb-4">
+                                GAME CONTEXT
+                            </h2>
+                            <div>
+                                <label className="block text-xs opacity-50 mb-1">
+                                    SETTING
+                                </label>
+                                <textarea
+                                    value={gameContext.setting}
+                                    onChange={(e) =>
+                                        updateContext("setting", e.target.value)
+                                    }
+                                    rows={4}
+                                    className="w-full bg-transparent border border-white-dim p-2 focus:outline-none focus:border-white"
+                                    placeholder="Describe the game world, background, setting..."
+                                />
+                            </div>
+                        </div>
+
+                        {/* Configuration */}
+                        <div className="grid grid-cols-5 gap-3">
+                            <div>
+                                <label
+                                    className="block text-xs opacity-50 mb-2"
+                                    title="Audio level below which chunks are considered silence (0.001-0.05)"
+                                >
+                                    SILENCE THRESHOLD
+                                </label>
+                                <div className="slider-container">
+                                    <div
+                                        className="slider-value"
+                                        style={{
+                                            left: `${((config.silence_threshold - 0.001) / 0.049) * 100}%`,
+                                        }}
+                                    >
+                                        {config.silence_threshold.toFixed(3)}
+                                    </div>
+                                    <div className="slider-min">0.001</div>
+                                    <div className="slider-max">0.05</div>
+                                    <div
+                                        className="slider-fill"
+                                        style={{
+                                            width: `${((config.silence_threshold - 0.001) / 0.049) * 100}%`,
+                                        }}
+                                    />
+                                    <input
+                                        type="range"
+                                        min="0.001"
+                                        max="0.05"
+                                        step="0.001"
+                                        value={config.silence_threshold}
+                                        onChange={(e) =>
+                                            updateConfig(
+                                                "silence_threshold",
+                                                parseFloat(e.target.value),
+                                            )
+                                        }
+                                    />
+                                </div>
+                            </div>
+                            <div>
+                                <label
+                                    className="block text-xs opacity-50 mb-2"
+                                    title="Minimum seconds of speech required before sending to transcription (0.5-5.0s)"
+                                >
+                                    MIN SPEECH DURATION
+                                </label>
+                                <div className="slider-container">
+                                    <div
+                                        className="slider-value"
+                                        style={{
+                                            left: `${((config.min_speech_duration - 0.5) / 4.5) * 100}%`,
+                                        }}
+                                    >
+                                        {config.min_speech_duration}s
+                                    </div>
+                                    <div className="slider-min">0.5s</div>
+                                    <div className="slider-max">5.0s</div>
+                                    <div
+                                        className="slider-fill"
+                                        style={{
+                                            width: `${((config.min_speech_duration - 0.5) / 4.5) * 100}%`,
+                                        }}
+                                    />
+                                    <input
+                                        type="range"
+                                        min="0.5"
+                                        max="5"
+                                        step="0.1"
+                                        value={config.min_speech_duration}
+                                        onChange={(e) =>
+                                            updateConfig(
+                                                "min_speech_duration",
+                                                parseFloat(e.target.value),
+                                            )
+                                        }
+                                    />
+                                </div>
+                            </div>
+                            <div>
+                                <label className="block text-xs opacity-50 mb-2">
+                                    UPDATE FREQUENCY
+                                </label>
+                                <div className="slider-container">
+                                    <div
+                                        className="slider-value"
+                                        style={{
+                                            left: `${((config.update_frequency - 1) / 29) * 100}%`,
+                                        }}
+                                    >
+                                        {config.update_frequency}s
+                                    </div>
+                                    <div className="slider-min">1s</div>
+                                    <div className="slider-max">30s</div>
+                                    <div
+                                        className="slider-fill"
+                                        style={{
+                                            width: `${((config.update_frequency - 1) / 29) * 100}%`,
+                                        }}
+                                    />
+                                    <input
+                                        type="range"
+                                        min="1"
+                                        max="30"
+                                        value={config.update_frequency}
+                                        onChange={(e) =>
+                                            updateConfig(
+                                                "update_frequency",
+                                                parseInt(e.target.value),
+                                            )
+                                        }
+                                    />
+                                </div>
+                            </div>
+                            <div>
+                                <label className="block text-xs opacity-50 mb-2">
+                                    DEBOUNCE TIME
+                                </label>
+                                <div className="slider-container">
+                                    <div
+                                        className="slider-value"
+                                        style={{
+                                            left: `${((config.debounce_time - 5) / 115) * 100}%`,
+                                        }}
+                                    >
+                                        {config.debounce_time}s
+                                    </div>
+                                    <div className="slider-min">5s</div>
+                                    <div className="slider-max">120s</div>
+                                    <div
+                                        className="slider-fill"
+                                        style={{
+                                            width: `${((config.debounce_time - 5) / 115) * 100}%`,
+                                        }}
+                                    />
+                                    <input
+                                        type="range"
+                                        min="5"
+                                        max="120"
+                                        value={config.debounce_time}
+                                        onChange={(e) =>
+                                            updateConfig(
+                                                "debounce_time",
+                                                parseInt(e.target.value),
+                                            )
+                                        }
+                                    />
+                                </div>
+                            </div>
+                            <div>
+                                <label className="block text-xs opacity-50 mb-2">
+                                    CROSSFADE DURATION
+                                </label>
+                                <div className="slider-container">
+                                    <div
+                                        className="slider-value"
+                                        style={{
+                                            left: `${((config.crossfade_duration - 0.5) / 4.5) * 100}%`,
+                                        }}
+                                    >
+                                        {config.crossfade_duration}s
+                                    </div>
+                                    <div className="slider-min">0.5s</div>
+                                    <div className="slider-max">5.0s</div>
+                                    <div
+                                        className="slider-fill"
+                                        style={{
+                                            width: `${((config.crossfade_duration - 0.5) / 4.5) * 100}%`,
+                                        }}
+                                    />
+                                    <input
+                                        type="range"
+                                        min="0.5"
+                                        max="5"
+                                        step="0.5"
+                                        value={config.crossfade_duration}
+                                        onChange={(e) =>
+                                            updateConfig(
+                                                "crossfade_duration",
+                                                parseFloat(e.target.value),
+                                            )
+                                        }
+                                    />
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Current Status */}
+                        <div className="grid grid-cols-2 gap-6">
+                            {/* Transcript */}
+                            <div className="border border-white-dim p-6">
+                                <h2 className="text-lg font-bold mb-4">
+                                    TRANSCRIPT
+                                </h2>
+                                <div
+                                    className="h-64 overflow-y-auto space-y-2"
+                                    ref={transcriptContainerRef}
+                                    onScroll={(e) => {
+                                        const {
+                                            scrollTop,
+                                            scrollHeight,
+                                            clientHeight,
+                                        } = e.target;
+                                        // If user scrolls up, mark as userScrolledUp
+                                        if (
+                                            scrollHeight -
+                                                scrollTop -
+                                                clientHeight >
+                                            30
+                                        ) {
+                                            setUserScrolledUp(true);
+                                        } else {
+                                            setUserScrolledUp(false);
+                                        }
+                                    }}
+                                >
+                                    {transcript.length === 0 ? (
+                                        <div className="opacity-50">
+                                            No transcript yet...
+                                        </div>
+                                    ) : (
+                                        transcript.map((entry, i) => (
+                                            <div key={i} className="text-sm">
+                                                <span className="opacity-50 text-xs">
+                                                    {new Date(
+                                                        entry.timestamp * 1000,
+                                                    ).toLocaleTimeString()}
+                                                </span>
+                                                <div>{entry.text}</div>
+                                            </div>
+                                        ))
+                                    )}
+                                </div>
+                            </div>
+
+                            {/* Recommendation */}
+                            <div className="border border-white-dim p-6">
+                                <h2 className="text-lg font-bold mb-4">
+                                    MY RECOMMENDATION
+                                </h2>
+                                {recommendation ? (
+                                    <div className="space-y-2">
+                                        <div>
+                                            <div className="text-xs opacity-50">
+                                                SUMMARY
+                                            </div>
+                                            <div className="text-sm">
+                                                {recommendation.summary}
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <div className="text-xs opacity-50">
+                                                RECOMMENDED TRACK
+                                            </div>
+                                            <div className="font-bold">
+                                                {tracks.find(
+                                                    (t) =>
+                                                        t.id ===
+                                                        recommendation.track_id,
+                                                )?.title ||
+                                                    recommendation.track_id}
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <div className="text-xs opacity-50">
+                                                CONFIDENCE
+                                            </div>
+                                            <div className="w-full bg-white-dim h-2 mt-1">
+                                                <div
+                                                    className="bg-white h-full transition-all duration-300"
+                                                    style={{
+                                                        width: `${recommendation.confidence * 100}%`,
+                                                    }}
+                                                />
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <div className="text-xs opacity-50">
+                                                REASONING
+                                            </div>
+                                            <div className="text-sm">
+                                                {recommendation.reasoning}
+                                            </div>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <div className="opacity-50">
+                                        Waiting for recommendation...
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+
+                        {/* Track Library */}
+                        <div className="border border-white-dim p-6">
+                            <h2 className="text-lg font-bold mb-4">
+                                TRACK LIBRARY
+                            </h2>
+                            <div className="grid grid-cols-3 gap-4">
+                                {tracks.map((track) => (
+                                    <div
+                                        key={track.id}
+                                        className={`border border-white-dim p-4 cursor-pointer hover:bg-white-dim transition-colors ${
+                                            track.id === currentTrackId
+                                                ? "bg-white text-black"
+                                                : ""
+                                        }`}
+                                        onClick={() => selectTrack(track.id)}
+                                    >
+                                        <div className="font-bold">
+                                            {track.title}
+                                        </div>
+                                        <div className="text-xs opacity-70 mt-1">
+                                            {track.bpm} BPM ·{" "}
+                                            {track.duration_seconds}s
+                                        </div>
+                                        <div className="text-xs mt-2">
+                                            {track.description}
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+
+                        {/* Notification Area - Fixed at bottom right */}
+                        <div className="fixed bottom-5 right-5 z-50 space-y-2 max-w-md">
+                            {notifications.map((notification) => (
+                                <div
+                                    key={notification.id}
+                                    className="relative p-4 border border-[#003300] bg-[#001100]/90 backdrop-blur-sm text-[#00ff33] rounded-md shadow-lg transition-opacity animate-slideIn"
+                                    style={{ animationDuration: "0.3s" }}
+                                >
+                                    <button
+                                        onClick={() =>
+                                            setNotifications((prev) =>
+                                                prev.filter(
+                                                    (n) =>
+                                                        n.id !==
+                                                        notification.id,
+                                                ),
+                                            )
+                                        }
+                                        className="absolute top-1.5 right-2 text-[10px] text-[#00ff33] hover:text-[#00aa22] opacity-70 hover:opacity-100 font-mono"
+                                        aria-label="Close"
+                                    >
+                                        [X]
+                                    </button>
+
+                                    <div className="font-bold computer-text">
+                                        {notification.timestamp}
+                                    </div>
+
+                                    <div className="computer-text font-bold mt-1">
+                                        {notification.message}
+                                    </div>
+
+                                    {notification.details && (
+                                        <div className="text-sm mt-1 computer-text opacity-80">
+                                            {notification.details}
+                                        </div>
+                                    )}
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                );
+            }
+
+            ReactDOM.createRoot(document.getElementById("root")).render(
+                <App />,
+            );
+        </script>
+    </body>
+</html>
