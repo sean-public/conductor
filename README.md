@@ -3,20 +3,24 @@
 **Have your locally-running LLM be the DJ for your live gaming session!** Conductor is a real-time music director for tabletop gaming sessions (e.g. TTRPGs) that listens to your game, understands the narrative, and automatically selects appropriate music.
 
 <div align="center">
-<img src="screenshot.png" alt="Conductor Web Interface Screenshot" width="900">
+<img src="screenshot_crop.png" alt="Conductor Web Interface Screenshot" width="700">
 </div>
 
 ## Features
 
 - **Real-time transcription**: Uses Whisper to transcribe game conversation
 - **Intelligent silence detection**: Filters out background noise and silence
-- **Context-aware recommendations**: LLM analyzes recent gameplay to suggest music
+- **Context-aware recommendations**: LLM analyzes recent gameplay to suggest music and explains its reasons
 - **Manual override**: Click any track to play immediately in the web UI
 - **Smooth transitions**: Configurable crossfades between tracks
 - **Configurable timing**: Adjust frequency for querying the LLM and music-changing "debounce" time
 - **Game context**: Provide optional setting/game info to improve recommendations from the AI
 - **Multiple audio formats**: Supports MP3 & FLAC files, just add them to the config file
 - **Cross-platform**: Tested on macOS & Win11
+
+<div align="center">
+<img src="screenshot.png" alt="Conductor Web Interface Screenshot" width="900">
+</div>
 
 ## Installation
 
